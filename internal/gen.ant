@@ -65,11 +65,13 @@ for f in try fetch("auxiliary/GraphemeBreakProperty.txt") {
   if f.value == "Control" || f.value == "CR" || f.value == "LF" || f.value == "ZWJ" {
     mark(f.from, f.to, zero)
   } else if f.value == "Extend" {
-    // A spacing mark takes a column of its own, as terminals draw it, even where Unicode 16
-    // made it Extend so that it joins the cluster before it.
+    // Only the marks and format characters of Extend take no column. The rest are drawn in
+    // columns of their own though they join the cluster before them: spacing marks (Mc), the
+    // halfwidth sound marks ﾞ and ﾟ (Lm), and the skin tone modifiers (Sk).
     var c = f.from
     while c <= f.to {
-      if String.category(String.fromCodePoint(c) ?? "") != "Mc" {
+      let category = String.category(String.fromCodePoint(c) ?? "")
+      if category == "Mn" || category == "Me" || category == "Cf" {
         mark(c, c, zero)
       }
       c += 1
@@ -165,7 +167,8 @@ export let version = \"${version}\"
 // The classes of a range, as gen.ant numbers them.
 
 // zero is a code point with no column of its own: a control character, a combining mark, or a
-// joiner. Grapheme_Cluster_Break Control, CR, LF, Extend, or ZWJ, except a spacing mark, Mc.
+// joiner. Grapheme_Cluster_Break Control, CR, LF, or ZWJ, and the Extend code points that are
+// marks or format characters, Mn, Me, or Cf.
 export let zero = 0
 
 // regional is a regional indicator, two of which make a flag. Two columns.

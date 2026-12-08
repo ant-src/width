@@ -56,7 +56,8 @@ Text is measured by grapheme cluster, as `String.graphemes` splits it.
 
 - East Asian Wide and Fullwidth characters (漢, か, Ｈ) and Hangul syllables take two columns.
 - Emoji take two columns, and flags too. A pictograph that is text by default, such as ❤ or ©, takes
-  one, and two with U+FE0F after it. An emoji takes one with U+FE0E after it.
+  one, and two with U+FE0F or a skin tone after it, as in ☝🏽. An emoji takes one with U+FE0E after
+  it.
 - Control characters take none, the tab, the newline and the escape of an ANSI sequence among them.
   So do combining marks, zero-width characters such as U+200B, and the joiner U+200D.
 - Characters whose East Asian Width is Ambiguous, such as ° and ±, take one column.

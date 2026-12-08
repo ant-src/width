@@ -22,7 +22,8 @@ export let unicodeVersion = Tables.version
 // (漢, か, Ｈ), Hangul syllables, emoji, and flags.
 //
 // A pictograph that is text by default, such as ❤ or ©, takes one column, and two with U+FE0F
-// after it. An emoji takes one column with U+FE0E after it. A keycap such as 1️⃣ takes two.
+// after it, or with a skin tone modifier, as in ☝🏽. An emoji takes one column with U+FE0E after it.
+// A keycap such as 1️⃣ takes two.
 //
 // Control characters take no columns. That includes the tab, the newline and the escape that
 // starts an ANSI sequence, so expand tabs and remove escape sequences before measuring. Combining
@@ -107,6 +108,9 @@ let one = -1
 let textStyle = 0xFE0E
 let emojiStyle = 0xFE0F
 
+// keycap is U+20E3, the combining enclosing keycap of 1️⃣.
+let keycap = 0x20E3
+
 // classOf looks up the class of code point c in the tables.
 func classOf(c: int): int {
   if c < 0x7F {
@@ -145,13 +149,13 @@ func cluster(g: string): int {
     for c in points {
       if c == textStyle {
         w = 1
-      } else if c == emojiStyle {
+      } else if c == emojiStyle || isModifier(c) {
         w = 2
       }
     }
     return w
   }
-  if isKeycap(points[0]) && Array.contains(points, emojiStyle) {
+  if isKeycap(points[0]) && Array.contains(points, emojiStyle) && Array.contains(points, keycap) {
     return 2
   }
   var w = 0
@@ -170,6 +174,12 @@ func columns(k: int): int {
   } else {
     2
   }
+}
+
+// isModifier reports whether c is a skin tone modifier, which makes the pictograph before it an
+// emoji, as in ☝🏽.
+func isModifier(c: int): bool {
+  c >= 0x1F3FB && c <= 0x1F3FF
 }
 
 // isKeycap reports whether c starts a keycap emoji, such as 1️⃣: #, *, or a digit.
