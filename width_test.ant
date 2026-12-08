@@ -1,0 +1,137 @@
+import "./width.ant" Width
+import "./internal/tables.ant" Tables
+
+type Case = { name: string, text: string, want: int }
+
+test "of" {
+  let cases = [
+    Case{ name: "empty", text: "", want: 0 },
+    Case{ name: "ascii", text: "Hello, world", want: 12 },
+    Case{ name: "tab and newline", text: "a\tb\nc", want: 3 },
+    Case{ name: "crlf", text: "\r\n", want: 0 },
+    Case{ name: "escape sequence keeps its printable part", text: "\u{1B}[1m", want: 3 },
+    Case{ name: "delete and C1 controls", text: "\u{7F}\u{85}", want: 0 },
+    Case{ name: "soft hyphen", text: "\u{AD}", want: 0 },
+    Case{ name: "zero width space and joiners", text: "a\u{200B}b\u{200C}c\u{200D}d", want: 4 },
+    Case{ name: "byte order mark", text: "\u{FEFF}a", want: 1 },
+    Case{ name: "latin-1", text: "café", want: 4 },
+    Case{ name: "combining accent", text: "e\u{301}", want: 1 },
+    Case{ name: "two combining marks", text: "a\u{301}\u{323}", want: 1 },
+    Case{ name: "lone combining mark", text: "\u{301}", want: 0 },
+    Case{ name: "cyrillic", text: "Привет", want: 6 },
+    Case{ name: "greek", text: "Ωμέγα", want: 5 },
+    Case{ name: "han", text: "漢字", want: 4 },
+    Case{ name: "hiragana and katakana", text: "ひらカタ", want: 8 },
+    Case{ name: "halfwidth katakana", text: "ｱｲｳ", want: 3 },
+    Case{ name: "fullwidth latin", text: "ＡＢ", want: 4 },
+    Case{ name: "ideographic space", text: "\u{3000}", want: 2 },
+    Case{ name: "ideographic full stop", text: "。", want: 2 },
+    Case{ name: "mixed", text: "a漢b", want: 4 },
+    Case{ name: "unassigned in a cjk block", text: "\u{2FFFD}", want: 2 },
+    Case{ name: "hangul syllables", text: "한국어", want: 6 },
+    Case{ name: "hangul jamo, decomposed", text: "\u{1112}\u{1161}\u{11AB}", want: 2 },
+    Case{ name: "hangul syllable and trailing jamo", text: "\u{D558}\u{11AB}", want: 2 },
+    Case{ name: "ambiguous", text: "°±×", want: 3 },
+    Case{ name: "box drawing", text: "┌─┐", want: 3 },
+    Case{ name: "devanagari with vowel sign", text: "कि", want: 2 },
+    Case{ name: "devanagari conjunct", text: "क्ष", want: 2 },
+    Case{ name: "thai with tone mark", text: "ก่", want: 1 },
+    Case{ name: "arabic", text: "سلام", want: 4 },
+    Case{ name: "kannada spacing vowel sign", text: "\u{C95}\u{CC0}", want: 2 },
+    Case{ name: "emoji", text: "😀", want: 2 },
+    Case{ name: "emoji with skin tone", text: "👍🏽", want: 2 },
+    Case{ name: "family", text: "👨‍👩‍👧", want: 2 },
+    Case{ name: "rainbow flag", text: "🏳️‍🌈", want: 2 },
+    Case{ name: "flag", text: "🇨🇭", want: 2 },
+    Case{ name: "two flags", text: "🇨🇭🇩🇪", want: 4 },
+    Case{ name: "lone regional indicator", text: "🇨", want: 2 },
+    Case{ name: "text-style pictograph", text: "❤", want: 1 },
+    Case{ name: "text-style pictograph as emoji", text: "❤️", want: 2 },
+    Case{ name: "emoji as text", text: "😀\u{FE0E}", want: 1 },
+    Case{ name: "copyright", text: "©", want: 1 },
+    Case{ name: "wide pictograph", text: "〰", want: 2 },
+    Case{ name: "keycap", text: "1️⃣", want: 2 },
+    Case{ name: "keycap without selector", text: "1\u{20E3}", want: 1 },
+    Case{ name: "selector after a letter", text: "a\u{FE0F}", want: 1 },
+    Case{ name: "lone selector", text: "\u{FE0F}", want: 0 },
+    Case{ name: "two-em dash", text: "⸺", want: 1 },
+    Case{ name: "private use", text: "\u{E000}", want: 1 },
+  ]
+  for c in cases {
+    let got = Width.of(c.text)
+    if got != c.want {
+      println("${c.name}: of(${Json.stringify(c.text)}) = ${got}, want ${c.want}")
+    }
+    assert(got == c.want)
+  }
+}
+
+type Cut = { s: string, width: int, end: string = "", want: string }
+
+test "truncate" {
+  let cases = [
+    Cut{ s: "Hello, world", width: 8, want: "Hello, w" },
+    Cut{ s: "Hello, world", width: 8, end: "…", want: "Hello, …" },
+    Cut{ s: "Hello, world", width: 8, end: "...", want: "Hello..." },
+    Cut{ s: "Hello", width: 5, end: "…", want: "Hello" },
+    Cut{ s: "Hi", width: 8, end: "…", want: "Hi" },
+    Cut{ s: "", width: 0, end: "…", want: "" },
+    Cut{ s: "漢字かな", width: 5, want: "漢字" },
+    Cut{ s: "漢字かな", width: 5, end: "…", want: "漢字…" },
+    Cut{ s: "漢字かな", width: 4, end: "…", want: "漢…" },
+    Cut{ s: "e\u{301}e\u{301}e\u{301}", width: 2, want: "e\u{301}e\u{301}" },
+    Cut{ s: "👨‍👩‍👧👨‍👩‍👧", width: 3, want: "👨‍👩‍👧" },
+    Cut{ s: "abcdef", width: 2, end: "...", want: ".." },
+    Cut{ s: "abc", width: 0, want: "" },
+    Cut{ s: "abc", width: 0, end: "…", want: "" },
+    Cut{ s: "abc", width: -1, end: "…", want: "" },
+    Cut{ s: "", width: -1, want: "" },
+  ]
+  for c in cases {
+    let got = Width.truncate(c.s, c.width, c.end)
+    if got != c.want {
+      println("truncate(${Json.stringify(c.s)}, ${c.width}, ${Json.stringify(c.end)}) = ${Json.stringify(got)}, want ${Json.stringify(c.want)}")
+    }
+    assert(got == c.want)
+    assert(Width.of(got) <= Math.max(c.width, 0))
+  }
+}
+
+test "truncateStart" {
+  let cases = [
+    Cut{ s: "/home/ant/notes", width: 10, end: "…", want: "…ant/notes" },
+    Cut{ s: "/home/ant/notes", width: 5, want: "notes" },
+    Cut{ s: "notes", width: 5, end: "…", want: "notes" },
+    Cut{ s: "かな漢字", width: 5, want: "漢字" },
+    Cut{ s: "かな漢字", width: 5, end: "…", want: "…漢字" },
+    Cut{ s: "abcdef", width: 2, end: "...", want: ".." },
+    Cut{ s: "abc", width: -1, end: "…", want: "" },
+  ]
+  for c in cases {
+    let got = Width.truncateStart(c.s, c.width, c.end)
+    if got != c.want {
+      println("truncateStart(${Json.stringify(c.s)}, ${c.width}, ${Json.stringify(c.end)}) = ${Json.stringify(got)}, want ${Json.stringify(c.want)}")
+    }
+    assert(got == c.want)
+  }
+}
+
+test "unicode version" {
+  // The tables follow the Unicode version of the Ant that runs them. When this fails, Ant has moved
+  // to a new version: run internal/gen.ant.
+  assert(Width.unicodeVersion == String.unicodeVersion)
+}
+
+test "tables" {
+  let t = Tables.ranges
+  assert(t.length() % 3 == 0)
+  var i = 0
+  while i < t.length() {
+    assert(t[i] <= t[i + 1])
+    assert(t[i + 2] >= Tables.zero && t[i + 2] <= Tables.wide)
+    if i > 0 {
+      assert(t[i - 2] < t[i])
+    }
+    i += 3
+  }
+}

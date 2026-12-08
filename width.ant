@@ -1,0 +1,178 @@
+//! Width counts the columns text takes in a terminal, or in any monospace font.
+//!
+//! [of] gives the width of a string. [truncate] and [truncateStart] cut a string to fit a width.
+//!
+//!     Width.of("Hello")   // 5
+//!     Width.of("漢字")    // 4
+
+import "./internal/tables.ant" Tables
+
+// unicodeVersion is the version of the Unicode tables, such as "17.0.0".
+//
+// It is String.unicodeVersion of the Ant that generated them, so the widths agree with the
+// clusters String.graphemes gives.
+export let unicodeVersion = Tables.version
+
+// of returns the number of columns s takes.
+//
+// Text is measured by grapheme cluster, as String.graphemes splits it. So an accent on a letter
+// adds nothing, and an emoji joined from several people counts once.
+//
+// Most clusters take one column. Two-column ones are East Asian Wide and Fullwidth characters
+// (漢, か, Ｈ), Hangul syllables, emoji, and flags.
+//
+// A pictograph that is text by default, such as ❤ or ©, takes one column, and two with U+FE0F
+// after it. An emoji takes one column with U+FE0E after it. A keycap such as 1️⃣ takes two.
+//
+// Control characters take no columns. That includes the tab, the newline and the escape that
+// starts an ANSI sequence, so expand tabs and remove escape sequences before measuring. Combining
+// marks, zero-width characters such as U+200B, and the joiner U+200D take none either.
+//
+// Characters whose East Asian Width is Ambiguous, such as ° and ±, take one column.
+//
+//     of("Hello")       // 5
+//     of("漢字")        // 4
+//     of("e\u{301}")    // 1
+//     of("👨‍👩‍👧")        // 2
+//     of("🇨🇭")          // 2
+//     of("a\tb")        // 2
+export func of(s: string): int {
+  // Printable ASCII, the common case, takes a column per character.
+  if String.isPrint(s) && String.toBytes(s).length() == s.length() {
+    return s.length()
+  }
+  var n = 0
+  for g in String.graphemes(s) {
+    n += cluster(g)
+  }
+  n
+}
+
+// truncate cuts s at the end so that it fits width columns, and adds tail where it cut. A string
+// that fits comes back unchanged, without tail.
+//
+// It keeps whole grapheme clusters only. So the result can be a column short of width when the
+// next cluster is two columns wide.
+//
+// When tail alone is wider than width, the result is tail cut to width. A negative width gives "".
+//
+//     truncate("Hello, world", 8)        // "Hello, w"
+//     truncate("Hello, world", 8, "…")   // "Hello, …"
+//     truncate("漢字かな", 5)            // "漢字"
+//     truncate("Hi", 8, "…")             // "Hi"
+export func truncate(s: string, width: int, tail: string = ""): string {
+  if of(s) <= width {
+    return s
+  }
+  let t = of(tail)
+  if t > width {
+    return String.concat(take(String.graphemes(tail), width))
+  }
+  String.concat(take(String.graphemes(s), width - t)) + tail
+}
+
+// truncateStart cuts s at the start so that it fits width columns, and adds head where it cut.
+// It keeps the end of s, as a path in a narrow column wants. Otherwise it works as truncate does.
+//
+//     truncateStart("/home/ant/notes", 10, "…")   // "…ant/notes"
+export func truncateStart(s: string, width: int, head: string = ""): string {
+  if of(s) <= width {
+    return s
+  }
+  let h = of(head)
+  if h > width {
+    return String.concat(Array.reverse(take(Array.reverse(String.graphemes(head)), width)))
+  }
+  head + String.concat(Array.reverse(take(Array.reverse(String.graphemes(s)), width - h)))
+}
+
+// take returns the longest run of clusters from the first that fits width columns.
+func take(clusters: Array[string], width: int): Array[string] {
+  let out: Array[string] = []
+  var used = 0
+  for g in clusters {
+    used += cluster(g)
+    if used > width {
+      break
+    }
+    Array.push(out, g)
+  }
+  out
+}
+
+// one is the class of a code point in no range of the tables: one column.
+let one = -1
+
+// The variation selectors: U+FE0E asks for text, U+FE0F for an emoji.
+let textStyle = 0xFE0E
+let emojiStyle = 0xFE0F
+
+// classOf looks up the class of code point c in the tables.
+func classOf(c: int): int {
+  if c < 0x7F {
+    return if c < 0x20 { Tables.zero } else { one }
+  }
+  let t = Tables.ranges
+  var lo = 0
+  var hi = t.length() / 3 - 1
+  while lo <= hi {
+    let mid = (lo + hi) / 2
+    if c < t[mid * 3] {
+      hi = mid - 1
+    } else if c > t[mid * 3 + 1] {
+      lo = mid + 1
+    } else {
+      return t[mid * 3 + 2]
+    }
+  }
+  one
+}
+
+// cluster returns the columns one grapheme cluster takes. A cluster that starts with a regional
+// indicator or a Hangul syllable is two columns, and one that starts with a pictograph takes the
+// style its variation selector asks for. Any other cluster is the sum of its code points.
+func cluster(g: string): int {
+  if g.length() == 1 {
+    return columns(classOf(String.codePoint(g)))
+  }
+  let points = String.toCodePoints(g)
+  let first = classOf(points[0])
+  if first == Tables.regional || first == Tables.hangul {
+    return 2
+  }
+  if first == Tables.emoji || first == Tables.text {
+    var w = if first == Tables.emoji { 2 } else { 1 }
+    for c in points {
+      if c == textStyle {
+        w = 1
+      } else if c == emojiStyle {
+        w = 2
+      }
+    }
+    return w
+  }
+  if isKeycap(points[0]) && Array.contains(points, emojiStyle) {
+    return 2
+  }
+  var w = 0
+  for c in points {
+    w += columns(classOf(c))
+  }
+  w
+}
+
+// columns returns the columns a code point of class k takes on its own.
+func columns(k: int): int {
+  if k == Tables.zero {
+    0
+  } else if k == one || k == Tables.text {
+    1
+  } else {
+    2
+  }
+}
+
+// isKeycap reports whether c starts a keycap emoji, such as 1️⃣: #, *, or a digit.
+func isKeycap(c: int): bool {
+  c == 0x23 || c == 0x2A || (c >= 0x30 && c <= 0x39)
+}
